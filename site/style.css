@@ -201,3 +201,16 @@ a.clash:hover{font-size:24px}
 #sub p.small{font-size:12.5px;padding:3px 10px;margin:2px 0}
 #sub em{font-style:normal;font-weight:600;margin-right:4px}
 .timebar #slider{flex:1 0 100%}
+
+/* birthplace flags */
+#flagera{top:16px;left:170px;padding:8px 14px;cursor:pointer}
+.nflag{display:inline-block;width:18px;height:12px;object-fit:cover;vertical-align:middle;margin-left:4px;border:1px solid var(--line)}
+.nflag.code{font:bold 8px/12px system-ui;text-align:center}
+.sflag{pointer-events:none}
+.sflag rect{fill:#fff;stroke:#333;stroke-width:1px;vector-effect:non-scaling-stroke}
+.sflag text{fill:#333;text-anchor:middle}
+@media (max-width:760px){#flagera{left:16px}}
+.nflag.guess{border:1px dashed #333;opacity:.75}
+.sflag.guess rect{stroke-dasharray:3 2;fill:none}
+.sflag.guess image,.sflag.guess text{opacity:.7}
+.sflag.guess rect{opacity:1}

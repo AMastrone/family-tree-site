@@ -57,9 +57,11 @@ function tree() {
     const t = (s, dy, cls = '', size = fs) => `<text class="${cls}" font-size="${size}" transform="translate(${x},${y}) rotate(${rot})" dy="${dy}">${esc(s)}</text>`;
     if (p) {
       const weak = child && !['Proven', 'Probable'].includes(child[rel + 'Grade']);
-      out += `<path d="${d}" fill="${color(branch)}" class="${weak ? 'weak' : ''}" data-p="${p.id}"><title>${esc(p.name)}</title></path>`;
+      out += `<path d="${d}" fill="${color(branch)}" class="${weak ? 'weak' : ''}" data-p="${p.id}"><title>${esc(p.name)}${FLAG.of(p.id) ? ' · ' + FLAG.of(p.id).label : ''}</title></path>`;
       const w = p.name.split(' ');
       out += t(w.slice(0, -1).join(' '), -fs) + t(w.at(-1), 0.15 * fs) + t(dates(p), fs * 1.35, 'sub', fs * .72);
+      const fw = Math.max(3, Math.min(18, arc * .6)), [fx, fy] = pt(r1 - fw * .45 - 3, am);
+      out += FLAG.svg(p.id, fx, fy, fw, 90 - am * 180 / Math.PI);
     } else if (leads.length) {
       out += `<path d="${d}" fill="url(#hatch)" class="weak" data-l="${child.id}"><title>Unproven lead</title></path>`;
       out += t(leads[0].candidate || 'Lead', 0) + t('lead' + (leads.length > 1 ? ` ×${leads.length}` : ''), fs * 1.3, 'sub', fs * .75);
@@ -131,7 +133,7 @@ function viewer(id) {
     <div class="nav"><button data-go="-1">← Previous</button><button data-go="1">Next →</button></div></div>
     <div class="side"><button class="close" aria-label="Close">✕</button><h4>Summary</h4><div>${esc(s.summary)}</div>
     ${s.extraImage ? `<img src="../${s.extraImage}" alt="" style="width:100%;margin-top:12px">` : ''}${s.full ? `<p><button id="whole" class="on">Show whole page</button></p>` : ''}<h4>Key facts</h4>Type: ${esc(s.type)}<br>Read from: ${esc(s.readFrom || 'not stated')}${s.url ? `<br><a href="${esc(/^https?:/.test(s.url) ? s.url : '#')}" target="_blank" rel="noreferrer">Open at source</a>` : ''}
-    <h4>People</h4>${(s.people || []).filter(p => P[p]).map(p => `<div class="link" data-p="${p}">${esc(P[p].name)}</div>`).join('') || '—'}
+    <h4>People</h4>${(s.people || []).filter(p => P[p]).map(p => `<div class="link" data-p="${p}">${esc(P[p].name)} ${FLAG.html(p)}</div>`).join('') || '—'}
     <h4>Transcription</h4><pre>${marked(s.transcription) || '—'}</pre>${s.translation ? `<h4>Translation</h4><pre>${marked(s.translation)}</pre>` : ''}
     ${related.length ? `<h4>Related</h4>${related.map(o => `<div class="link" data-s="${o.id}">${esc(o.title)}</div>`).join('')}` : ''}</div>`;
   v.querySelector('.close').onclick = () => v.hidden = true;
@@ -766,7 +768,7 @@ function placePanel(names) {
   const panel = $('#panel');
   panel.hidden = false;
   panel.innerHTML = `<button class="close">✕</button><h2>${esc(p.name)}</h2>${names.map(n => wikiTown(n) ? `<p>${wikiA(wikiTown(n), 'Wikipedia: ' + esc(wikiTown(n)))}</p>` : '').join('')}<div class="muted">${ys.length ? Math.min(...ys) + ' – ' + Math.max(...ys) : 'No dated events'} · ${who.size} people · ${p.ev.length} events · ${imgs.size} images</div><p><input id="pq" placeholder="Filter by name or event" style="width:100%;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:var(--paper)"></p><div id="pl"></div>`;
-  const fill = q => $('#pl').innerHTML = p.ev.filter(e => (P[e.person].name + ' ' + e.type).toLowerCase().includes(q)).map(e => `<div class="row"><span class="link" data-p="${e.person}">${esc(P[e.person].name)}</span><div class="muted">${esc(e.type)} · ${esc(e.date)} · ${esc(e.text)}</div></div>`).join('') || '<p class="muted">No recorded events here yet.</p>';
+  const fill = q => $('#pl').innerHTML = p.ev.filter(e => (P[e.person].name + ' ' + e.type).toLowerCase().includes(q)).map(e => `<div class="row"><span class="link" data-p="${e.person}">${esc(P[e.person].name)}</span> ${FLAG.html(e.person)}<div class="muted">${esc(e.type)} · ${esc(e.date)} · ${esc(e.text)}</div></div>`).join('') || '<p class="muted">No recorded events here yet.</p>';
   fill('');
   $('#pq').oninput = e => fill(e.target.value.toLowerCase());
   panel.querySelector('.close').onclick = () => panel.hidden = true;
@@ -790,10 +792,11 @@ function summary() {
 function person(id, tab = 'Story') {
   const p = P[id];
   if (!p) return;
+  panelAt = [id, tab];
   const panel = $('#panel'), ev = (p.events || []).slice().sort((a, b) => String(a.date).localeCompare(String(b.date)));
   const srcs = (p.sources || []).map(s => S[s]).filter(Boolean);
   const cite = ids => (ids || []).filter(s => S[s]).map(s => `<div class="link muted" data-s="${s}">${esc(S[s].title)}</div>`).join('');
-  const nm = i => `<span class="link" data-p="${i}">${esc(P[i].name)}</span>`;
+  const nm = i => `<span class="link" data-p="${i}">${esc(P[i].name)}</span>${FLAG.html(i)}`;
   const parent = rel => p[rel] && P[p[rel]] ? `<div class="row">${rel}: ${nm(p[rel])} <span class="grade ${p[rel + 'Grade']}">${p[rel + 'Grade']}</span><div class="muted">${esc(p[rel + 'Why'])}</div></div>` : `<div class="row">${rel}: <span class="muted">unknown</span></div>`;
   const leads = A.leads.filter(l => l.personId === id);
   const sibs = Object.values(P).filter(o => o.id !== id && ((p.father && o.father === p.father) || (p.mother && o.mother === p.mother)));
@@ -804,7 +807,7 @@ function person(id, tab = 'Story') {
     Notes: leads.map(l => `<div class="row"><span class="grade ${l.grade}">${esc(l.grade)}</span> ${esc(l.claim)}<div class="muted">Caution: ${esc(l.caution)}<br>Would settle it: ${esc(l.settle)}</div></div>`).join('') || '<p class="muted">No open leads.</p>'
   }[tab];
   panel.hidden = false;
-  panel.innerHTML = `<button class="close" aria-label="Close">✕</button><div class="who"><div class="ava" style="background:${lineColor(id)}">${esc(initials(p.name))}</div><div><h2>${esc(p.name)}</h2><div class="muted">${esc(relation(id))}${dates(p) ? ' · ' + dates(p) : ''}</div></div></div>
+  panel.innerHTML = `<button class="close" aria-label="Close">✕</button><div class="who"><div class="ava" style="background:${lineColor(id)}">${esc(initials(p.name))}</div><div><h2>${esc(p.name)} ${FLAG.html(id)}</h2><div class="muted">${esc(relation(id))}${dates(p) ? ' · ' + dates(p) : ''}</div></div></div>
     <p><button class="on" id="intree">Show in tree</button></p><div class="tabs">${['Story', 'Family', 'Sources', 'Notes'].map(t => `<button data-tab="${t}" class="${t === tab ? 'on' : ''}">${t}</button>`).join('')}</div>${body}`;
   panel.querySelector('.close').onclick = () => panel.hidden = true;
   panel.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => person(id, b.dataset.tab));
@@ -840,11 +843,19 @@ function search(open) {
   if (open) { $('#q').value = ''; $('#results').innerHTML = ''; $('#q').focus(); }
 }
 $('#searchbtn').onclick = () => search(true);
+let panelAt = null;
+const flagLabel = () => { $('#flagera').textContent = FLAG.era === 'then' ? 'Flags: of their time' : 'Flags: modern'; };
+$('#flagera').onclick = () => {
+  FLAG.toggle(); flagLabel();
+  if (location.hash === '#Tree') tree();
+  if (!$('#panel').hidden && panelAt) person(...panelAt);
+};
+flagLabel();
 $('#search').onclick = e => { if (e.target.id === 'search' || e.target.closest('#results div')) search(false); };
 $('#q').oninput = e => {
   const q = e.target.value.toLowerCase().trim();
   $('#results').innerHTML = !q ? '' : [
-    ...Object.values(P).filter(p => p.name.toLowerCase().includes(q)).map(p => `<div data-p="${p.id}">${esc(p.name)} <span class="muted">${esc(relation(p.id))}</span></div>`),
+    ...Object.values(P).filter(p => p.name.toLowerCase().includes(q)).map(p => `<div data-p="${p.id}">${esc(p.name)} ${FLAG.html(p.id)} <span class="muted">${esc(relation(p.id))}</span></div>`),
     ...srcList.filter(s => (s.title + ' ' + s.transcription).toLowerCase().includes(q)).map(s => `<div data-s="${s.id}">${esc(s.title)} <span class="muted">record</span></div>`)
   ].slice(0, 12).join('') || '<div class="muted">No matches</div>';
 };
