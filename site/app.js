@@ -208,7 +208,7 @@ function tracks() {
       if (town) add(s.date, locate(town.name), 'census');
     }
     add(p.death?.date, locate(p.death?.place), 'died');
-    const left = WAR.find(u => u.id === id)?.stops.find(s => s[6] === 'home');
+    const left = WAR.find(u => u.id === id && u.war === 'civil')?.stops.find(s => s[6] === 'home');
     if (left) add(String(left[0] + 1), locate({ Mobile: 'Mobile, Alabama', Talladega: 'Talladega, Alabama' }[left[2]] || 'New Orleans, Louisiana'), 'home from the war');
     const trip = VOYAGES[id];
     if (trip) {
@@ -568,13 +568,16 @@ function timemap() {
   /* the regiments: during the war years each man's unit marches from stop to stop */
   let warTimers = [], homeView = null;
   const units = () => WAR.filter(u => all.some(t => t.id === u.id));
-  const tick = s => s[0] * 12 + s[1] - 1;
+  const tick = s => s[0] * 12 + (s[1] || 1) - 1;
+  const when = s => s[1] ? `${MONTHS[s[1] - 1]} ${s[0]}` : `${s[0]}`;
   // a unit is drawn from its first stop, and for the rest of the year the man goes home
-  const visible = (u, y) => tick(u.stops[0]) <= y * 12 + mapState.month - 1 && !u.stops.some(s => s[6] === 'home' && y > s[0]);
+  const visible = (u, y) => tick(u.stops[0]) <= y * 12 + mapState.month - 1 && y <= u.stops.at(-1)[0];
   const marching = (id, y) => units().some(u => u.id === id && visible(u, y));
-  const atWar = y => y >= 1861 && y <= 1865 && units().length > 0;
+  const serving = y => units().filter(u => y >= u.stops[0][0] && y <= u.stops.at(-1)[0]);
+  const atWar = y => serving(y).length > 0;
+  const VIEWS = { 1812: [7, 30.4, -88.9], civil: [5, 35.2, -83.5], ww1: [8, 30.5, -88.1], ww2: [6, 32.3, -85.5] };   // zoom, lat, lon
   const STOP = 10400;   // ms per troop movement at 1x (a quarter of the first speed)
-  const warYears = () => [1861, 1862, 1863, 1864, 1865].filter(y => atWar(y) && y >= first && y <= last);
+  const warYears = () => [...new Set(units().flatMap(u => Array.from({ length: u.stops.at(-1)[0] - u.stops[0][0] + 1 }, (_, i) => u.stops[0][0] + i)))].filter(y => y >= first && y <= last);
   const toPos = y => y - first + 11 * warYears().filter(w => w < y).length + (atWar(y) ? mapState.month - 1 : 0);
   const fromPos = v => {
     for (let y = first; y <= last; y++) {
@@ -604,17 +607,18 @@ function timemap() {
     const clash = (s, n) => {
       const [x, yy] = pos(s);
       const b = el('clash', s[6] === 'wound' ? '✚' : '💥', [x, yy + n * 3], s[7] ? 'a' : 'div');
-      if (s[7]) { b.href = url(s); b.target = '_blank'; b.rel = 'noopener'; b.title = `${units()[n].name}: ${s[2]}, ${MONTHS[s[1] - 1]} ${s[0]}: ${s[7]} (Wikipedia)`; b.onpointerdown = e => e.stopPropagation(); b.onclick = () => { if (playTimer) $('#play').click(); }; }
+      if (s[7]) { b.href = url(s); b.target = '_blank'; b.rel = 'noopener'; b.title = `${cast[n].name}: ${s[2]}, ${when(s)}: ${s[7]} (Wikipedia)`; b.onpointerdown = e => e.stopPropagation(); b.onclick = () => { if (playTimer) $('#play').click(); }; }
       return b;
     };
     const say = (s, n) => {
       const box = $('#sub');
       box.querySelector(`[data-unit="${n}"][data-live]`)?.remove();
-      box.insertAdjacentHTML('beforeend', `<p data-unit="${n}" ${animate ? 'data-live' : ''}><b>${MONTHS[s[1] - 1]} ${s[0]}</b> <em>${esc(units()[n].name)}:</em> ${esc(s[5])} <small>(${esc(s[2])})</small>${link(s)}</p>`);
+      box.insertAdjacentHTML('beforeend', `<p data-unit="${n}" ${animate ? 'data-live' : ''}><b>${when(s)}</b> <em>${esc(cast[n].name)}:</em> ${esc(s[5])} <small>(${esc(s[2])})</small>${link(s)}</p>`);
     };
-    const flag = (PICS.flags['Confederate States'] || [])[0];
+    const flagFor = u => u.war === 'civil' ? (PICS.flags['Confederate States'] || [])[0] : (PICS.flags['United States'] || []).filter(f => f[0] <= y).at(-1);
     if (!animate) $('#sub').innerHTML = '';
-    units().forEach((u, n) => {
+    const cast = units().filter(u => u.war === serving(y)[0].war);   // one war's men and battle marks at a time
+    cast.forEach((u, n) => {
       const year = u.stops.filter(s => tick(s) === now), past = u.stops.filter(s => tick(s) < now);
       const dot = dots.get(u.id); if (dot) dot.style.visibility = visible(u, y) ? 'hidden' : '';
       // earlier battles stay on the map so they can still be opened
@@ -622,6 +626,7 @@ function timemap() {
       if (!visible(u, y)) return;
       const before = past.at(-1), path = before ? [before, ...year] : year;
       layer.insertAdjacentHTML('afterbegin', `<svg class="trail ${u.sure ? '' : 'unsure'}"><polyline points="${[...past, ...year].map(s => pos(s).join(',')).join(' ')}"/></svg>`);
+      const flag = flagFor(u);
       const army = el('army' + (u.sure ? '' : ' unsure'), `<span class="march">${flag ? `<img src="../${flag[1]}" alt="">` : ''}<i>⚔️</i><u>🚶</u></span><b data-who="${u.id}">${esc(u.name)}<small>${esc(u.unit)}</small></b>`, pos(animate ? path[0] : path.at(-1)));
       army.dataset.who = u.id; army.style.marginTop = n * 4 + 'px';
       const leave = () => { army.classList.add('home'); army.querySelector('small').textContent = 'going home'; };
@@ -695,7 +700,8 @@ function timemap() {
     const playing = !!playTimer && !calm;
     if (playing && atWar(y) && !homeView) {
       homeView = { z: mapState.z, lat: mapState.lat, lon: mapState.lon };
-      Object.assign(mapState, { z: innerWidth < 760 ? 4 : 5, lat: 35.2, lon: -83.5 }); paint(y); people(false);
+      const [z, lat, lon] = VIEWS[serving(y)[0].war];
+      Object.assign(mapState, { z: innerWidth < 760 ? z - 1 : z, lat, lon }); paint(y); people(false);
     } else if (!atWar(y) && homeView) { Object.assign(mapState, homeView); homeView = null; paint(y); people(false); }
     if (playing && atWar(y)) sub.innerHTML = '';
     war(y, playing);
