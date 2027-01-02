@@ -11,13 +11,17 @@ const initials = n => n.split(/\s+/).map(w => w[0]).filter((c, i, a) => i === 0 
 const srcList = Object.values(S);
 
 /* ancestors by Ahnentafel number: 1 = root, 2n = father, 2n+1 = mother */
-const slots = { 1: A.root };
-for (let n = 1; n < 2 ** 14; n++) {
-  const p = P[slots[n]];
-  if (!p) continue;
-  if (p.father && P[p.father]) slots[2 * n] = p.father;
-  if (p.mother && P[p.mother]) slots[2 * n + 1] = p.mother;
+function ancestors(id) {
+  const s = { 1: id };
+  for (let n = 1; n < 2 ** 14; n++) {
+    const p = P[s[n]];
+    if (!p) continue;
+    if (p.father && P[p.father]) s[2 * n] = p.father;
+    if (p.mother && P[p.mother]) s[2 * n + 1] = p.mother;
+  }
+  return s;
 }
+const slots = ancestors(A.root);
 const gen = n => Math.floor(Math.log2(n));
 function relation(id) {
   const n = +Object.keys(slots).find(k => slots[k] === id);
@@ -34,14 +38,16 @@ const kids = id => Object.values(P).filter(p => p.father === id || p.mother === 
 
 /* ---------- tree ---------- */
 let gens = innerWidth < 760 ? 4 : 0, showLeads = true, fanBox = null;
+let focus = [];   // people opened as their own fan, latest last; empty = the whole tree
 function tree() {
-  const maxKnown = Math.max(...Object.keys(slots).map(n => gen(+n)));
+  const own = focus.at(-1), at = own ? ancestors(own) : slots;
+  const maxKnown = Math.max(1, ...Object.keys(at).map(n => gen(+n)));
   const G = gens || maxKnown + 1, R0 = 62, W = 118;
   const R = R0 + G * W;
   const pt = (r, a) => [r * Math.cos(a), -r * Math.sin(a)];
   let out = '';
   for (let g = 1; g <= G; g++) for (let i = 0; i < 2 ** g; i++) {
-    const n = 2 ** g + i, p = P[slots[n]], child = P[slots[n >> 1]];
+    const n = 2 ** g + i, p = P[at[n]], child = P[at[n >> 1]];
     if (!p && !child && g > 3) continue;            // only show empty slots next to known people
     const a0 = Math.PI - i * Math.PI / 2 ** g, a1 = a0 - Math.PI / 2 ** g;
     const r0 = R0 + (g - 1) * W, r1 = r0 + W;
@@ -57,7 +63,7 @@ function tree() {
     const t = (s, dy, cls = '', size = fs) => `<text class="${cls}" font-size="${size}" transform="translate(${x},${y}) rotate(${rot})" dy="${dy}">${esc(s)}</text>`;
     if (p) {
       const weak = child && !['Proven', 'Probable'].includes(child[rel + 'Grade']);
-      out += `<path d="${d}" fill="${color(branch)}" class="${weak ? 'weak' : ''}" data-p="${p.id}"><title>${esc(p.name)}${FLAG.of(p.id) ? ' · ' + FLAG.of(p.id).label : ''}</title></path>`;
+      out += `<path d="${d}" fill="${own ? lineColor(p.id) : color(branch)}" class="${weak ? 'weak' : ''}" data-p="${p.id}"><title>${esc(p.name)}${FLAG.of(p.id) ? ' · ' + FLAG.of(p.id).label : ''}</title></path>`;
       const w = p.name.split(' ');
       out += t(w.slice(0, -1).join(' '), -fs) + t(w.at(-1), 0.15 * fs) + t(dates(p), fs * 1.35, 'sub', fs * .72);
       const fw = Math.max(3, Math.min(18, arc * .6)), [fx, fy] = pt(r1 - fw * .45 - 3, am);
@@ -67,9 +73,10 @@ function tree() {
       out += t(leads[0].candidate || 'Lead', 0) + t('lead' + (leads.length > 1 ? ` ×${leads.length}` : ''), fs * 1.3, 'sub', fs * .75);
     } else out += `<path d="${d}" class="slot"/>` + t('Unknown', 0, 'sub', fs * .8);
   }
-  const me = P[A.root];
+  const me = P[own || A.root], words = me.name.replace(/\s*\([^)]*\)/g, '').split(' ');
   out += `<circle r="${R0 - 6}" fill="var(--card)" stroke="var(--line)" data-p="${me.id}" style="cursor:pointer"/>` +
-    `<text font-size="17" y="-24">${esc(me.name.split(' ')[0])}</text><text font-size="12" y="-9" class="sub">you${year(me.birth?.date) ? ` · born ${year(me.birth.date)}` : ''}</text>`;
+    (!own ? `<text font-size="17" y="-24">${esc(words[0])}</text><text font-size="12" y="-9" class="sub">you${year(me.birth?.date) ? ` · born ${year(me.birth.date)}` : ''}</text>`
+      : [words.slice(0, -1).join(' '), words.at(-1)].map((w, i) => `<text font-size="${Math.min(14, 190 / Math.max(1, w.length))}" y="${-30 + i * 14}">${esc(w)}</text>`).join('') + `<text font-size="9" y="-4" class="sub">${esc(dates(me))}</text>`);
   view.className = 'fixed';
   view.innerHTML = `<svg id="fan"><defs><pattern id="hatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line y2="7" stroke="#b7ad98" stroke-width="2"/></pattern></defs>${out}</svg>`;
   const home = () => ({ x: -R * 1.05, y: -R * 1.18, w: R * 2.1, h: R * 1.38 });
@@ -89,9 +96,11 @@ function tree() {
     const p = el.closest('[data-p]'), l = el.closest('[data-l]');
     if (p) person(p.dataset.p); else if (l) person(l.dataset.l, 'Family');
   });
-  tools.innerHTML = `<select id="gens" aria-label="Generations">${[0, 2, 3, 4, 5, 6, 8, 10].map(g => `<option value="${g}" ${g === gens ? 'selected' : ''}>${g || 'All'} generations</option>`).join('')}</select>
+  tools.innerHTML = `${own ? '<button id="back">← Back</button>' : ''}${focus.length > 1 ? '<button id="whole">Whole tree</button>' : ''}<select id="gens" aria-label="Generations">${[0, 2, 3, 4, 5, 6, 8, 10].map(g => `<option value="${g}" ${g === gens ? 'selected' : ''}>${g || 'All'} generations</option>`).join('')}</select>
     <button id="leads" class="${showLeads ? 'on' : ''}">Leads</button><button id="zo" aria-label="Zoom out">−</button><button id="fit">Fit</button><button id="zi" aria-label="Zoom in">+</button><button id="full" aria-label="Fullscreen">⛶</button>`;
   $('#gens').onchange = e => { gens = +e.target.value; fanBox = null; tree(); };
+  if ($('#back')) $('#back').onclick = () => { focus.pop(); fanBox = null; tree(); };
+  if ($('#whole')) $('#whole').onclick = () => { focus = []; fanBox = null; tree(); };
   $('#leads').onclick = () => { showLeads = !showLeads; tree(); };
   $('#zi').onclick = () => zoom(.7);
   $('#zo').onclick = () => zoom(1.4);
@@ -814,12 +823,16 @@ function person(id, tab = 'Story') {
   }[tab];
   panel.hidden = false;
   panel.innerHTML = `<button class="close" aria-label="Close">✕</button><div class="who"><div class="ava" style="background:${lineColor(id)}">${esc(initials(p.name))}</div><div><h2>${esc(p.name)} ${FLAG.html(id)}</h2><div class="muted">${esc(relation(id))}${dates(p) ? ' · ' + dates(p) : ''}</div></div></div>
-    <p><button class="on" id="intree">Show in tree</button></p><div class="tabs">${['Story', 'Family', 'Sources', 'Notes'].map(t => `<button data-tab="${t}" class="${t === tab ? 'on' : ''}">${t}</button>`).join('')}</div>${body}`;
+    <p><button class="on" id="intree">Show in tree</button> <button id="ownfan">Open own fan</button></p><div class="tabs">${['Story', 'Family', 'Sources', 'Notes'].map(t => `<button data-tab="${t}" class="${t === tab ? 'on' : ''}">${t}</button>`).join('')}</div>${body}`;
   panel.querySelector('.close').onclick = () => panel.hidden = true;
   panel.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => person(id, b.dataset.tab));
+  $('#ownfan').onclick = () => {
+    if (focus.at(-1) !== id) focus.push(id);
+    fanBox = null; panel.hidden = true; go('Tree');
+  };
   $('#intree').onclick = () => {
     const n = +Object.keys(slots).find(k => slots[k] === id) || 1, g = gen(n);
-    gens = 0; fanBox = null; go('Tree');
+    gens = 0; focus = []; fanBox = null; go('Tree');
     if (g) {
       const r = 62 + (g - .5) * 118, a = Math.PI - (n - 2 ** g + .5) * Math.PI / 2 ** g, w = Math.max(420, 900 / g);
       fanBox = { x: r * Math.cos(a) - w / 2, y: -r * Math.sin(a) - w / 3, w, h: w * .66 };
